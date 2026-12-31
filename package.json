@@ -1,11 +1,15 @@
 {
-  "name": "gemcam-v2-backend",
+  "name": "gemcam-backend",
   "version": "1.0.0",
+  "description": "Backend server for ESP32-CAM Gemini AI",
+  "type": "module",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
   },
   "dependencies": {
-    "express": "^4.19.2"
+    "@google/genai": "latest",
+    "express": "latest",
+    "multer": "latest"
   }
 }
