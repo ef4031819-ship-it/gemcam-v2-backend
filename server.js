@@ -21,6 +21,9 @@ app.use((req, res, next) => {
   res.header("Access-Control-Allow-Origin", "*");
   res.header("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept");
   res.header("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+  if (req.method === "OPTIONS") {
+    return res.sendStatus(204);
+  }
   next();
 });
 
@@ -28,9 +31,29 @@ app.get("/", (req, res) => {
   res.send("GEMCAM AI CALCULATOR SERVER IS RUNNING");
 });
 
-// ESP32-CAM നേരിട്ട് ഉത്തരം പ്രതീക്ഷിക്കുന്ന എൻഡ്‌പോയിന്റ്
+// ESP32-CAM നേരിട്ട് ഉത്തരം പ്രതീക്ഷിക്കുന്ന എൻഡ്‌പോയിന്റ് (Photo + Typed Text)
 app.post("/analyze", async (req, res) => {
   try {
+    const contentType = (req.headers["content-type"] || "").toLowerCase();
+
+    // 1. On-screen keyboard-ൽ നിന്നുള്ള ടെക്സ്റ്റ് ചോദ്യം (JSON)
+    if (contentType.includes("application/json")) {
+      const question = String(req.body?.question || "").trim();
+      if (!question) {
+        return res.status(400).json({ error: "No question text received" });
+      }
+
+      latestUpdatedAt = new Date().toISOString();
+      const answer = await solveTextWithGemini(question);
+      latestAnswer = answer;
+
+      return res.json({
+        answer,
+        updatedAt: latestUpdatedAt
+      });
+    }
+
+    // 2. ക്യാമറ ഫോട്ടോ (image/jpeg)
     if (!req.body || req.body.length === 0) {
       return res.status(400).json({ error: "No image data received" });
     }
@@ -51,7 +74,7 @@ app.post("/analyze", async (req, res) => {
     });
   } catch (err) {
     console.error("Analyze error:", err);
-    res.status(500).json({ error: "Error analyzing image" });
+    res.status(500).json({ error: "Error analyzing request" });
   }
 });
 
@@ -92,6 +115,33 @@ app.get("/answer", (req, res) => {
     updatedAt: latestUpdatedAt
   });
 });
+
+async function solveTextWithGemini(question) {
+  const prompt = `
+You are GEMCAM AI, a careful school question solver.
+Answer the typed question accurately and concisely.
+If the input looks like a typo, abbreviation, or chemical/math formula (e.g. "XCC" or "Pt(NH3)2Cl2"), note if it is unclear instead of guessing wildly.
+
+OUTPUT FORMAT:
+Question: ${question}
+Working: [short calculation or explanation]
+Answer: [final answer]
+
+Use plain text only. No markdown (#, *, \`), no LaTeX ($). Keep it concise for a 128x64 OLED screen.
+`;
+
+  try {
+    const response = await ai.models.generateContent({
+      model: GEMINI_MODEL,
+      contents: prompt
+    });
+
+    return response.text || "No response text received from AI.";
+  } catch (error) {
+    console.error("Gemini Text Error:", error);
+    return "AI Analysis failed: " + error.message;
+  }
+}
 
 async function solveImageWithGemini(imageBase64) {
   const prompt = `
